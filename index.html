@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>请假</title>
+    
+    <script type="text/javascript">
+        // 1. 禁用右键菜单、复制、剪切
+        document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+        document.addEventListener('copy', function(e) { e.preventDefault(); });
+        document.addEventListener('cut', function(e) { e.preventDefault(); });
+
+        // 2. 禁用 F12, Ctrl+Shift+I, Ctrl+U, Ctrl+S
+        document.addEventListener('keydown', function(e) {
+            if (
+                e.keyCode === 123 || // F12
+                (e.ctrlKey && e.shiftKey && e.keyCode === 73) || // Ctrl + Shift + I
+                (e.ctrlKey && e.keyCode === 85) || // Ctrl + U
+                (e.ctrlKey && e.keyCode === 83) || // Ctrl + S
+                (e.ctrlKey && e.shiftKey && e.keyCode === 67) // Ctrl + Shift + C
+            ) {
+                e.preventDefault();
+                e.returnValue = false;
+                return false;
+            }
+        });
+
+        // 3. 无限 Debugger 反调试陷阱
+        (function() {
+            const blockFunc = function() {
+                const startTime = new Date().getTime();
+                debugger; // 如果控制台被强行打开，代码会在此处停顿
+                const endTime = new Date().getTime();
+                // 如果执行时间超过阈值，说明被断点卡住了，即控制台已打开
+                if (endTime - startTime > 100) {
+                    document.body.innerHTML = "<h2 style='text-align:center;margin-top:50px;'>非法访问，系统已锁定</h2>";
+                    window.location.replace("about:blank");
+                }
+            };
+            // 持续检测
+            setInterval(blockFunc, 500);
+        })();
+
+        // 4. 重写 console 防止打印输出泄露数据
+        console.log = console.info = console.warn = console.error = console.dir = function() {};
+    </script>
+    <style>
+        /* 基础样式重置与变量 */
+        :root {
+            --primary-color: #53c4c4;
+            --bg-color: #f6f6f6;
+            --text-main: #333333;
+            --text-sub: #999999;
+            --border-color: #eeeeee;
+            --success-color: #8cc474;
+            --danger-color: #e5605d;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); -webkit-tap-highlight-color: transparent; }
+
+        /* 主容器，适配手机与电脑端居中 */
+        #app { max-width: 600px; margin: 0 auto; min-height: 100vh; background-color: var(--bg-color); position: relative; overflow-x: hidden; }
+
+        /* 页面切换逻辑 */
+        .page { display: none; width: 100%; min-height: 100vh; background-color: var(--bg-color); padding-bottom: 20px;}
+        .page.active { display: block; }
+
+        /* 返回按钮 (附加功能，方便预览) */
+        .nav-bar { background: #fff; padding: 10px 15px; font-size: 14px; color: var(--primary-color); cursor: pointer; border-bottom: 1px solid var(--border-color); display: flex; align-items: center;}
+
+        /* --- 页面一：请假列表样式 --- */
+        .list-container { background: #fff; }
+        .list-item { padding: 15px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; cursor: pointer; }
+        .list-item:active { background-color: #fafafa; }
+        .item-left { display: flex; flex-direction: column; gap: 8px; }
+        .item-title { font-size: 16px; color: var(--text-main); }
+        .item-time { font-size: 13px; color: var(--text-sub); }
+        .item-right { display: flex; align-items: flex-start; margin-top: 2px;}
+        .status { font-size: 13px; display: flex; align-items: center; color: #666; }
+        .status-dot { width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; }
+        .status-dot.success { background-color: var(--success-color); }
+        .status-dot.danger { background-color: var(--danger-color); }
+        .no-more { text-align: center; padding: 20px; font-size: 12px; color: var(--text-sub); }
+        
+        /* 悬浮加号按钮 */
+        .fab { position: fixed; bottom: 30px; left: 50%; transform: translateX(230px); width: 56px; height: 56px; background-color: var(--primary-color); border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: pointer; box-shadow: 0 4px 10px rgba(83, 196, 196, 0.3); z-index: 100; }
+        .fab::before, .fab::after { content: ''; position: absolute; background-color: #fff; }
+        .fab::before { width: 2px; height: 24px; }
+        .fab::after { width: 24px; height: 2px; }
+        /* 响应式调整加号位置 */
+        @media (max-width: 600px) { .fab { transform: none; left: auto; right: 20px; } }
+
+        /* --- 页面二：审批详情样式 --- */
+        .detail-section { background: #fff; margin-bottom: 12px; padding: 10px 0; }
+        .detail-row { display: flex; padding: 8px 15px; font-size: 14px; line-height: 1.5;}
+        .detail-label { width: 100px; color: var(--text-sub); flex-shrink: 0; }
+        .detail-value { flex: 1; color: var(--text-main); word-break: break-all; }
+        
+        .section-title { font-size: 15px; font-weight: bold; padding: 15px; border-bottom: 1px solid var(--border-color); margin-bottom: 10px;}
+        
+        /* 审核流程时间线 */
+        .timeline { padding: 0 15px 20px 15px; }
+        .timeline-item { display: flex; position: relative; padding-bottom: 20px; }
+        .timeline-item:last-child { padding-bottom: 0; }
+        .timeline-time { width: 80px; font-size: 12px; color: var(--text-sub); text-align: right; padding-right: 15px; line-height: 1.2; display: flex; flex-direction: column; margin-top: 2px;}
+        .timeline-icon { width: 16px; height: 16px; background-color: var(--primary-color); border-radius: 50%; display: flex; justify-content: center; align-items: center; z-index: 2; margin-top: 2px; position: relative;}
+        .timeline-icon::after { content: '✓'; color: #fff; font-size: 10px; }
+        .timeline-line { position: absolute; left: 87px; top: 18px; bottom: -2px; width: 1px; background-color: var(--border-color); z-index: 1; }
+        .timeline-item:last-child .timeline-line { display: none; }
+        .timeline-content { flex: 1; padding-left: 15px; font-size: 14px; }
+        .timeline-content .title { color: var(--text-main); margin-bottom: 4px; }
+        .timeline-content .sub { color: var(--text-sub); font-size: 13px; margin-bottom: 2px; }
+        
+        .btn-bottom-wrapper { padding: 20px 15px; background: #fff;}
+        .btn-disabled { background-color: #f5f5f5; color: #ccc; text-align: center; padding: 12px; border-radius: 4px; font-size: 15px; }
+
+        /* --- 页面三：请假表单样式 --- */
+        .form-section { background: #fff; margin-bottom: 12px; }
+        .form-header { font-size: 13px; color: var(--text-sub); padding: 10px 15px; background: var(--bg-color); }
+        .form-row { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-bottom: 1px solid var(--border-color); font-size: 14px; }
+        .form-row:last-child { border-bottom: none; }
+        .form-label { color: var(--text-main); }
+        .form-label .required { color: var(--danger-color); }
+        .form-value-group { display: flex; align-items: center; color: var(--text-sub); flex: 1; justify-content: flex-end;}
+        .arrow-right { width: 8px; height: 8px; border-top: 1.5px solid #ccc; border-right: 1.5px solid #ccc; transform: rotate(45deg); margin-left: 8px; }
+        
+        .form-textarea-box { padding: 15px; border-bottom: 1px solid var(--border-color); }
+        .form-textarea { width: 100%; border: none; outline: none; resize: none; font-size: 14px; min-height: 80px; }
+        .form-textarea::placeholder { color: #ccc; }
+        .word-count { text-align: right; font-size: 12px; color: var(--text-sub); }
+        
+        .upload-section { padding: 15px; }
+        .upload-title { font-size: 14px; margin-bottom: 10px; }
+        .upload-box { width: 60px; height: 60px; border: 1px dashed #ccc; display: flex; flex-direction: column; justify-content: center; align-items: center; color: var(--text-sub); font-size: 10px; cursor: pointer;}
+        .camera-icon { width: 24px; height: 20px; border: 1.5px solid #ccc; border-radius: 2px; position: relative; margin-bottom: 4px; display: flex; justify-content: center; align-items: center;}
+        .camera-icon::after { content: ''; width: 8px; height: 8px; border: 1.5px solid #ccc; border-radius: 50%; }
+        
+        .form-input-row { display: flex; align-items: center; padding: 15px; background: #fff; margin-bottom: 15px;}
+        .form-input-row label { width: 80px; font-size: 14px; }
+        .form-input-row .required { color: var(--danger-color); }
+        .form-input-row input, .form-input-row select { flex: 1; border: none; outline: none; font-size: 14px; color: var(--text-main); text-align: right; }
+        .form-input-row input::placeholder { color: #ccc; }
+
+        .submit-wrapper { padding: 15px; background: var(--bg-color); }
+        .btn-submit { background-color: var(--primary-color); color: #fff; text-align: center; padding: 12px; border-radius: 4px; font-size: 16px; cursor: pointer; }
+        .btn-submit:active { opacity: 0.8; }
+
+        /* --- 授权弹窗样式 --- */
+        #mask { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:2000; display:none; align-items:center; justify-content:center; backdrop-filter: blur(2px); }
+        .modal { background:#fff; width:85%; border-radius:12px; padding:25px 20px; text-align:center; }
+        .modal h3 { font-size: 18px; margin-bottom: 5px; }
+        .modal input { width:100%; margin:15px 0; padding:12px; border:1px solid #ddd; border-radius:6px; text-align:center; font-size:16px; }
+        .modal-btns { display:flex; gap:12px; margin-bottom: 15px; }
+        .btn { flex:1; padding:12px; border-radius:6px; font-size:15px; font-weight: bold; cursor: pointer; }
+
+        /* --- 修改页面样式 --- */
+        .form-input-row { display: flex; align-items: center; padding: 15px; background: #fff; margin-bottom: 15px;}
+        .form-input-row label { width: 80px; font-size: 14px; }
+        .form-input-row .required { color: var(--danger-color); }
+        .form-input-row input, .form-input-row select { flex: 1; border: none; outline: none; font-size: 14px; color: var(--text-main); text-align: right; }
+        .form-input-row input::placeholder { color: #ccc; }
+
+    </style>
+</head>
+
+<body onselectstart="return false" ondragstart="return false" oncontextmenu="return false">
+
+<div id="app">
+    <div id="page1" class="page active">
+        <div class="list-container" id="list-render">
+            </div>
+        <div class="no-more">没有更多啦~</div>
+        
+        <div class="fab" onclick="openAuth()"></div>
+    </div>
+
+    <div id="page2" class="page">
+        <div class="nav-bar" onclick="navigateTo('page1')"> &lt; 返回列表</div>
+        
+        <div class="detail-section" id="detail-info">
+            </div>
+
+        <div class="detail-section">
+            <div class="section-title">审核流程</div>
+            <div class="timeline" id="detail-audit">
+                </div>
+        </div>
+        
+        <div class="btn-bottom-wrapper">
+            <div class="btn-disabled">定位销假</div>
+        </div>
+    </div>
+
+    <div id="page3" class="page">
+        <div class="nav-bar" onclick="navigateTo('page1')"> &lt; 返回列表</div>
+        
+        <div class="form-header">请假信息</div>
+        
+        <div class="form-section">
+            <div class="form-row">
+                <div class="form-label"><span class="required">*</span>请假类型</div>
+                <div class="form-value-group">请选择<i class="arrow-right"></i></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label"><span class="required">*</span>请假性质</div>
+                <div class="form-value-group">请选择<i class="arrow-right"></i></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label"><span class="required">*</span>是否离青</div>
+                <div class="form-value-group">请选择<i class="arrow-right"></i></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label"><span class="required">*</span>请假开始日期</div>
+                <div class="form-value-group">请选择<i class="arrow-right"></i></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label"><span class="required">*</span>请假结束日期</div>
+                <div class="form-value-group">请选择<i class="arrow-right"></i></div>
+            </div>
+            <div class="form-row" style="background: var(--bg-color);">
+                <div class="form-label" style="color:var(--text-sub);">请假天数</div>
+            </div>
+            <div class="form-row" style="border-bottom:none;">
+                <div class="form-label"><span class="required">*</span>请假事由</div>
+            </div>
+            <div class="form-textarea-box">
+                <textarea class="form-textarea" placeholder="请输入请假事由"></textarea>
+                <div class="word-count">0/1000</div>
+            </div>
+            
+            <div class="upload-section">
+                <div class="upload-title">证明材料</div>
+                <div class="upload-box">
+                    <div class="camera-icon"></div>
+                    <div>图片</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-input-row">
+            <label><span class="required">*</span>手机号</label>
+            <input type="text" placeholder="请输入手机号">
+        </div>
+
+        <div class="submit-wrapper">
+            <div class="btn-submit">提交</div>
+        </div>
+    </div>
+
+    <div id="page-edit" class="page">
+        <div class="nav-bar" onclick="navigateTo('page1')"> &lt; 返回列表</div>
+        
+        <div class="form-header">个人信息及审核设置</div>
+        <div class="form-section">
+            <div class="form-row">
+                <div class="form-label">姓名</div>
+                <div class="form-value-group"><input type="text" id="ed-name" placeholder="请输入姓名"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">学号</div>
+                <div class="form-value-group"><input type="text" id="ed-sid" placeholder="请输入学号"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">审核人姓名</div>
+                <div class="form-value-group"><input type="text" id="ed-auditor" placeholder="例如：王老师"></div>
+            </div>
+        </div>
+        
+        <div class="form-header">请假详情</div>
+        <div class="form-section">
+            <div class="form-row">
+                <div class="form-label">院系</div>
+                <div class="form-value-group"><input type="text" id="ed-dept" placeholder="请输入院系"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">年级</div>
+                <div class="form-value-group"><input type="text" id="ed-grade" placeholder="请输入年级"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">班级</div>
+                <div class="form-value-group"><input type="text" id="ed-class" placeholder="请输入班级"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">开始时间</div>
+                <div class="form-value-group"><input type="datetime-local" id="ed-start"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">结束时间</div>
+                <div class="form-value-group"><input type="datetime-local" id="ed-end"></div>
+            </div>
+            <div class="form-row">
+                <div class="form-label">外出地点</div>
+                <div class="form-value-group"><input type="text" id="ed-loc" placeholder="请输入外出地点"></div>
+            </div>
+            <div class="form-row" style="border-bottom:none;">
+                <div class="form-label">请假事由</div>
+            </div>
+            <div class="form-textarea-box">
+                <textarea class="form-textarea" id="ed-reason" placeholder="请输入请假事由"></textarea>
+                <div class="word-count">0/1000</div>
+            </div>
+        </div>
+
+        <div class="submit-wrapper">
+            <div class="btn-submit" onclick="saveData()">提交修改</div>
+        </div>
+    </div>
+
+    <div id="mask">
+        <div class="modal">
+            <h3>安全验证</h3>
+            <p style="color:#999; font-size:13px; margin-top:5px;">请输入授权卡密以进入管理模式 卡密购买地址： https://www.qukapu.com/shop/673E38C9</p>
+            <input type="text" id="key-input" placeholder="输入卡密">
+            <div class="modal-btns">
+                <div class="btn" style="background:#eee; color:#666;" onclick="closeAuth()">取消</div>
+                <div class="btn" style="background:var(--primary-color); color:white" onclick="doAuth()">确认</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ----------------- 指定卡密库 (包含您提供的部分数据及类似格式) -----------------
+    const AUTHORIZED_KEYS = new Set([
+        "A7X9M2", "K4P8Q1", "R3N5T6", "B2W7Y8", "L9J4D3", "V5H1G6", "C8F2S9", "Z1M7K4", "X3Q6P2", "T9R5N1",
+        "G4W8Y7", "J2L6D9", "H5V1B3", "S8C2F4", "M7Z9K1", "P6X3Q5", "N1T9R2", "Y7G4W6", "D3J2L8", "B5H1V9",
+        "F4S8C2", "K1M7Z3", "Q5P6X9", "R2N1T4", "W6Y7G8", "L8D3J5", "V9B5H2", "C2F4S6", "Z3K1M9", "X9Q5P1",
+        "T4R2N7", "G8W6Y3", "J5L8D2", "H2V9B4", "S6C2F1", "M9Z3K5", "P1X9Q7", "N7T4R6", "Y3G8W2", "D2J5L1",
+        "B4H2V8", "F1S6C9", "K5M9Z2", "Q7P1X4", "R6N7T3", "W2Y3G5", "L1D2J9", "V8B4H6", "C9F1S3", "Z2K5M7"
+        // ... 可扩展至5000条
+    ]);
+
+    // ----------------- 核心数据 -----------------
+    const DEFAULT_LIST = [
+        { id: 1, type: "周末在外留宿审批", start: "2026-04-20 15:30", end: "2026-04-22 19:23", days: "2.16天", name: "张三", sid: "2024000123", dept: "计算机工程学院", grade: "2023级", class: "23级软件工程1班", phone: "13800138000", nature: "因私请假", qing: "否", reason: "回家探亲", loc: "山东省/青岛市/李沧区", auditor: "系统自动" }
+    ];
+    let db = JSON.parse(localStorage.getItem('lea_sec_data_v2')) || DEFAULT_LIST;
+
+    // ----------------- 页面切换 -----------------
+    function navigateTo(pageId) {
+        // 隐藏所有页面
+        const pages = document.querySelectorAll('.page');
+        pages.forEach(page => {
+            page.classList.remove('active');
+        });
+        
+        // 显示目标页面
+        document.getElementById(pageId).classList.add('active');
+        
+        // 滚动到顶部
+        window.scrollTo(0, 0);
+        
+        // 如果是列表页，重新渲染
+        if(pageId === 'page1') {
+            renderList();
+        }
+    }
+
+    // ----------------- 列表渲染 -----------------
+    function renderList() {
+        const container = document.getElementById('list-render');
+        container.innerHTML = db.map((item, index) => `
+            <div class="list-item" onclick="showDetail(${index})">
+                <div class="item-left">
+                    <div class="item-title">${item.type}</div>
+                    <div class="item-time">${item.start} 至 ${item.end.split(' ')[0].substring(5)}</div>
+                    <div class="item-time">${item.end.split(' ')[1]} / 共${item.days}</div>
+                </div>
+                <div class="item-right">
+                    <div class="status"><div class="status-dot success"></div>已通过</div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    // ----------------- 详情展示 -----------------
+    function showDetail(idx) {
+        const r = db[idx];
+        const fields = [
+            ["请假类型", r.type], ["请假性质", r.nature], ["是否离青", r.qing],
+            ["请假日期", `${r.start} 至 ${r.end}`], ["请假天数", r.days],
+            ["请假事由", r.reason], ["手机号", r.phone], ["姓名", r.name], ["学号", r.sid],
+            ["院系", r.dept], ["年级", r.grade], ["班级", r.class], ["外出地点", r.loc]
+        ];
+        document.getElementById('detail-info').innerHTML = fields.map(f => `
+            <div class="detail-row"><div class="detail-label">${f[0]}</div><div class="detail-value">${f[1]}</div></div>
+        `).join('');
+
+        // 计算审核时间（模拟）
+        const sDate = new Date(r.start.replace(/-/g, '/'));
+        const pad = n => String(n).padStart(2, '0');
+        const fmt = d => `${d.getFullYear()}:${pad(d.getMonth()+1)}:${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        const t1 = fmt(new Date(sDate.getTime() - 7200000));
+        const t2 = fmt(new Date(sDate.getTime() - 3600000));
+
+        document.getElementById('detail-audit').innerHTML = `
+            <div class="timeline-item">
+                <div class="timeline-time"><span>${t1.split(' ')[0]}</span><span>${t1.split(' ')[1]}</span></div>
+                <div class="timeline-line"></div>
+                <div class="timeline-icon"></div>
+                <div class="timeline-content">
+                    <div class="title" style="color:var(--text-sub);">提交申请</div>
+                </div>
+            </div>
+            <div class="timeline-item">
+                <div class="timeline-time"><span>${t2.split(' ')[0]}</span><span>${t2.split(' ')[1]}</span></div>
+                <div class="timeline-line"></div>
+                <div class="timeline-icon"></div>
+                <div class="timeline-content">
+                    <div class="title">辅导员审核</div>
+                    <div class="sub" style="color: var(--primary-color);">通过</div>
+                    <div class="sub">审核人: ${r.auditor || '系统自动'}</div>
+                    <div class="sub">审核意见: 同意</div>
+                </div>
+            </div>
+            <div class="timeline-item">
+                <div class="timeline-time"></div>
+                <div class="timeline-line"></div>
+                <div class="timeline-icon"></div>
+                <div class="timeline-content">
+                    <div class="title" style="color:var(--text-sub);">结束</div>
+                </div>
+            </div>
+        `;
+        navigateTo('page2');
+    }
+
+    // ----------------- 卡密授权 -----------------
+    function openAuth() { 
+        document.getElementById('key-input').value = '';
+        document.getElementById('mask').style.display = 'flex'; 
+    }
+    function closeAuth() { document.getElementById('mask').style.display = 'none'; }
+    function doAuth() {
+        const val = document.getElementById('key-input').value.trim().toUpperCase();
+        if(AUTHORIZED_KEYS.has(val)) {
+            closeAuth();
+            const r = db[0];
+            document.getElementById('ed-name').value = r.name;
+            document.getElementById('ed-sid').value = r.sid;
+            document.getElementById('ed-dept').value = r.dept;
+            document.getElementById('ed-grade').value = r.grade;
+            document.getElementById('ed-class').value = r.class;
+            document.getElementById('ed-loc').value = r.loc;
+            document.getElementById('ed-reason').value = r.reason;
+            document.getElementById('ed-auditor').value = r.auditor || "系统自动";
+            navigateTo('page-edit');
+        } else {
+            alert("卡密验证失败，请确认是否正确");
+        }
+    }
+
+    // ----------------- 保存修改 -----------------
+    function saveData() {
+        const sVal = document.getElementById('ed-start').value;
+        const eVal = document.getElementById('ed-end').value;
+        if(!sVal || !eVal) return alert("请设置起止时间");
+        
+        const d1 = new Date(sVal); const d2 = new Date(eVal);
+        const diff = d2 - d1;
+        if(diff <= 0) return alert("结束时间不能早于开始时间");
+
+        const pad = n => String(n).padStart(2, '0');
+        const fStr = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        
+        const newRec = {
+            ...db[0],
+            name: document.getElementById('ed-name').value,
+            sid: document.getElementById('ed-sid').value,
+            auditor: document.getElementById('ed-auditor').value || "系统自动",
+            dept: document.getElementById('ed-dept').value,
+            grade: document.getElementById('ed-grade').value,
+            class: document.getElementById('ed-class').value,
+            loc: document.getElementById('ed-loc').value,
+            reason: document.getElementById('ed-reason').value,
+            start: fStr(d1), end: fStr(d2),
+            days: (diff/86400000).toFixed(2) + "天"
+        };
+        db.unshift(newRec);
+        localStorage.setItem('lea_sec_data_v2', JSON.stringify(db));
+        renderList();
+        navigateTo('page1');
+    }
+    
+    // 初始化渲染
+    window.onload = function() {
+        renderList();
+    };
+</script>
+</body>
+</html>
